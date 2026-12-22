@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>學生入口 — 崇光中學</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%233730a3%27/%3E%3Cpath d=%27M3 6h10M3 10h10M6 3v10M10 3v10%27 stroke=%27%23fff%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/csn-style.css">
+  <style>
+    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 220px; background: var(--br); border-right: 1px solid var(--bd); padding: 20px 0; overflow-y: auto; z-index: 100; }
+    .sidebar .logo { padding: 0 20px 20px; border-bottom: 1px solid var(--bd); margin-bottom: 12px; }
+    .sidebar .logo h2 { font-size: 1rem; font-weight: 700; }
+    .sidebar .logo p { font-size: 0.7rem; color: var(--tm); }
+    .sidebar nav a { display: block; padding: 8px 20px; font-size: 0.82rem; color: var(--tx); text-decoration: none; cursor: pointer; transition: background 0.12s; }
+    .sidebar nav a:hover { background: var(--ho); }
+    .sidebar nav a.on { background: var(--tx); color: #fff; }
+    .sidebar nav .cat { font-size: 0.7rem; color: var(--tm); padding: 16px 20px 4px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+    .main { margin-left: 220px; padding: 32px; min-height: 100vh; }
+    .info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .info-card { background: var(--br); border-radius: 8px; padding: 20px; }
+    .info-card h3 { font-size: 0.75rem; color: var(--tm); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+    .info-card .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--bd); font-size: 0.85rem; }
+    .info-card .row:last-child { border-bottom: none; }
+    .info-card .row .label { color: var(--tm); }
+    .info-card .row .value { font-weight: 500; }
+    .grade-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .grade-table th { background: var(--br); padding: 8px; text-align: center; font-weight: 600; border-bottom: 2px solid var(--bd); }
+    .grade-table td { padding: 8px; text-align: center; border-bottom: 1px solid var(--bd); }
+    .grade-table tr:hover { background: var(--ho); }
+    .grade-table .subj { text-align: left; font-weight: 500; }
+    .content-area { display: none; }
+    .content-area.active { display: block; }
+    .welcome { text-align: center; padding: 60px 20px; }
+    .welcome h2 { font-size: 1.5rem; margin-bottom: 8px; }
+    .welcome p { color: var(--tm); }
+    .grade-section { margin-bottom: 24px; }
+    .grade-section h3 { font-size: 1rem; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--pri); }
+    .grade-pass { color: #16a34a; }
+    .grade-fail { color: #dc2626; }
+    .grade-makeup { color: #d97706; }
+    @media(max-width:768px) {
+      .sidebar { width: 100%; position: relative; height: auto; border-right: none; border-bottom: 1px solid var(--bd); }
+      .main { margin-left: 0; }
+      .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
+      .sidebar nav a { padding: 6px 12px; border-radius: 20px; font-size: 0.75rem; }
+      .sidebar nav .cat { display: none; }
+      .sidebar .logo { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div id="loginView" style="display:none">
+  <div class="page">
+    <div class="topbar">
+      <div class="left"><h1 class="title">學生入口</h1><p class="subtitle">崇光國民中學</p></div>
+      <div class="right"><a href="/" class="nav-link">返回課表查詢</a></div>
+    </div>
+    <div class="login-card">
+      <h2>學生登入</h2>
+      <p class="desc">輸入學號與身分證字號</p>
+      <form id="loginForm">
+        <div class="field"><label for="studentId">學號</label><input type="text" id="studentId" maxlength="8" required autocomplete="off"></div>
+        <div class="field"><label for="password">身分證字號</label><input type="password" id="password" maxlength="10" required autocomplete="off"></div>
+        <div class="actions"><button type="submit" class="btn pri" id="loginBtn">登入</button></div>
+      </form>
+      <div id="msg" class="msg"></div>
+    </div>
+  </div>
+</div>
+<div id="portalView" style="display:none">
+  <div class="sidebar">
+    <div class="logo"><h2>崇光中學</h2><p id="portalStudent"></p></div>
+    <nav>
+      <a class="on" data-page="welcome">首頁</a>
+      <div class="cat">學籍</div>
+      <a data-page="stu_info">基本資料</a>
+      <a data-page="stue_up">異動資料</a>
+      <a data-page="stus">歷年成績（國中部）</a>
+      <a data-page="stusn">歷年成績（高中部）</a>
+      <a data-page="stscoreCK">月考成績</a>
+      <a data-page="kscore">跨選成績</a>
+      <div class="cat">訓導</div>
+      <a data-page="work">出勤記錄</a>
+      <a data-page="ds">獎懲記錄</a>
+      <a data-page="WSTSTU">幹部與社團</a>
+      <a data-page="STSTU1">社團選社</a>
+      <a data-page="SER">服務學習</a>
+      <div class="cat">輔導</div>
+      <a data-page="PER1">本人概況</a>
+      <a data-page="PER21">家庭狀況Ⅰ</a>
+      <a data-page="PER22">家庭狀況Ⅱ</a>
+      <a data-page="PER3">學習狀況</a>
+      <a data-page="PER4">自傳</a>
+      <a data-page="PER5">自我認識</a>
+      <a data-page="PER6">生活感想</a>
+      <a data-page="PER8">備註</a>
+      <a data-page="FTEST">輔導測驗</a>
+      <div class="cat"></div>
+      <a data-page="logout" style="color:#dc2626">登出</a>
+    </nav>
+  </div>
+  <div class="main">
+    <div id="pg-welcome" class="content-area active">
+      <div class="welcome"><h2 id="welcomeName">歡迎</h2><p id="welcomeInfo"></p></div>
+    </div>
+    <div id="pg-content" class="content-area"><div id="contentBody"></div></div>
+  </div>
+</div>
+<script src="/csn-portal.js"></script>
+</body>
+</html>
