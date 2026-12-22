@@ -73,6 +73,8 @@ const HTML = { "Content-Type": "text/html" };
 
 export class School {
   down = false;
+  /** Fail this many requests, then work again. */
+  failNext = 0;
   /** Timetable cells for every known code. */
   cells: Record<string, string> = {
     "1_0": course("數學", "teacher:王大明"),
@@ -90,7 +92,7 @@ export class School {
     const url = new URL(request.url);
     const page = url.pathname.split("/").pop()!;
     this.requests.push(page + url.search);
-    if (this.down) return new Response("down", { status: 503 });
+    if (this.down || this.failNext-- > 0) return new Response("down", { status: 503 });
 
     if (page === "top.asp") {
       const id = `ASPSESSIONID=${this.next++}`;

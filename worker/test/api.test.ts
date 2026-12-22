@@ -32,7 +32,7 @@ describe("public data", () => {
   it("lists the requested term, not the current one", async () => {
     expect((await call("/api/classes?term=114,1")).body.classes).toEqual([{ value: "301", label: "301｜高三甲" }]);
     expect((await call("/api/weeks?term=114,1")).body.weeks[0].value).toBe("1");
-    expect(school.requests).toEqual(["top.asp?yt=114%2C1"]);
+    expect(school.requests).toEqual(["top.asp", "top.asp?yt=114%2C1"]);
   });
 
   it("returns a timetable, by default for the current term", async () => {
@@ -50,7 +50,7 @@ describe("public data", () => {
   it.each([
     ["/api/timetable?type=class", 400],
     ["/api/timetable?type=course&code=101", 400],
-    ["/api/timetable?type=class&code=101&week=x", 400],
+    ["/api/timetable?type=class&code=101&week=99", 404],
     ["/api/timetable?type=class&code=101&term=abc", 400],
     ["/api/timetable?type=class&code=999", 404],
     ["/api/timetable?type=class&code=%E9%81%B8", 404],
@@ -111,6 +111,17 @@ describe("caching", () => {
     later(2);
     await call(TIMETABLE);
     expect((await call(TIMETABLE)).body.stale).toBe(false);
+  });
+
+  it("answers unknown codes without asking the school", async () => {
+    await call("/api/bootstrap");
+    expect((await call("/api/timetable?type=class&code=999")).status).toBe(404);
+    expect(school.requests).toEqual(["top.asp"]);
+  });
+
+  it("retries a request that fails once", async () => {
+    school.failNext = 1;
+    expect((await call(TIMETABLE)).status).toBe(200);
   });
 
   it("starts a new session when the old one expired", async () => {

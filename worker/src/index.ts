@@ -6,7 +6,7 @@ import { magicLinkMail, sendMail, testMail, type Mail } from "./email";
 import { errorMessage, HttpError, json, log, preflight, readJson } from "./http";
 import { buildMail, runDaily } from "./notify";
 import { taipeiToday } from "./parse";
-import { currentWeek, getMeta, getTimetable } from "./timetable";
+import { currentWeek, getMeta, getTimetable, LISTS } from "./timetable";
 
 interface Context {
   request: Request;
@@ -202,13 +202,12 @@ const listSubscriptions: Handler = async (c) =>
 const addSubscription: Handler = async (c) => {
   const { sub } = await requireUser(c);
   const body = await readJson<{ type: string; code: string; term: string; frequency: string }>(c.request);
-  const lists = { class: "classes", teacher: "teachers", room: "rooms" } as const;
   if (body.type !== "class" && body.type !== "teacher" && body.type !== "room") throw new HttpError(400, "請選擇類型");
   if (!body.term) throw new HttpError(400, "請選擇學期");
 
   // Take the label from the school's own list, which also proves the code exists.
   const meta = await getMeta(c.env, c.ctx, body.term);
-  const item = meta.value[lists[body.type]].find((o) => o.value === body.code);
+  const item = meta.value[LISTS[body.type]].find((o) => o.value === body.code);
   if (!item) throw new HttpError(400, "請選擇要訂閱的項目");
   await db.addSubscription(c.env.DB, sub, {
     type: body.type,

@@ -4,7 +4,9 @@
 import { HttpError, errorMessage, log } from "./http";
 import { parseMeta, parseTimetable, type ParsedMeta, type ParsedTimetable } from "./parse";
 
-const TIMEOUT_MS = 10_000;
+// Most pages take 2–4 s, but now and then a request hangs and a second one is answered at
+// once. So give up on the first early and be patient with the second.
+const TIMEOUTS_MS = [6_000, 15_000];
 const SESSION_TTL_MS = 10 * 60_000; // ASP sessions expire after 20 idle minutes
 const EXPIRED = "連線已中斷";
 
@@ -33,7 +35,7 @@ function returnSession(cookie: string): void {
 
 async function get(env: Env, path: string, cookie: string | null): Promise<{ html: string; cookie: string }> {
   const base = env.SOURCE_BASE_URL;
-  for (let attempt = 1; ; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     try {
       const response = await fetch(`${base}/${path}`, {
         headers: {
@@ -42,7 +44,7 @@ async function get(env: Env, path: string, cookie: string | null): Promise<{ htm
           Referer: `${base}/top.asp`,
           ...(cookie ? { Cookie: cookie } : {}),
         },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(TIMEOUTS_MS[attempt]),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const html = new TextDecoder("big5").decode(await response.arrayBuffer());
@@ -50,7 +52,7 @@ async function get(env: Env, path: string, cookie: string | null): Promise<{ htm
       return { html, cookie: issued || cookie || "" };
     } catch (e) {
       log("error", "source request failed", { path, attempt, error: errorMessage(e) });
-      if (attempt === 2) throw new SourceError(errorMessage(e));
+      if (attempt === TIMEOUTS_MS.length - 1) throw new SourceError(errorMessage(e));
     }
   }
 }

@@ -10,6 +10,9 @@ const DAY = 24 * HOUR;
 const META_TTL = { fresh: HOUR, stale: 7 * DAY };
 const TIMETABLE_TTL = { fresh: 15 * MINUTE, stale: 7 * DAY };
 
+/** Which list of the term holds the codes of each type. */
+export const LISTS = { class: "classes", teacher: "teachers", room: "rooms" } as const;
+
 type Ctx = Pick<ExecutionContext, "waitUntil">;
 
 function checkTerm(term: string | null): string | null {
@@ -17,9 +20,13 @@ function checkTerm(term: string | null): string | null {
   return term || null;
 }
 
-export function getMeta(env: Env, ctx: Ctx, term: string | null): Promise<Cached<ParsedMeta>> {
+const loadMeta = (env: Env, ctx: Ctx, term: string | null) =>
+  cached(env, ctx, `meta:${term ?? "current"}`, META_TTL, () => fetchMeta(env, term));
+
+export async function getMeta(env: Env, ctx: Ctx, term: string | null): Promise<Cached<ParsedMeta>> {
   const wanted = checkTerm(term);
-  return cached(env, ctx, `meta:${wanted ?? "current"}`, META_TTL, () => fetchMeta(env, wanted));
+  const current = await loadMeta(env, ctx, null);
+  return !wanted || wanted === current.value.term ? current : loadMeta(env, ctx, wanted);
 }
 
 export function currentWeek(meta: ParsedMeta): string | null {
@@ -45,10 +52,12 @@ export async function getTimetable(
     throw new HttpError(400, "type 必須是 class、teacher 或 room");
   }
   if (!code) throw new HttpError(400, "缺少 code 參數");
-  if (!/^\w{1,10}$/.test(code)) throw new HttpError(404, "查無此課表");
-  if (request.week && !/^\d{1,2}$/.test(request.week)) throw new HttpError(400, "week 格式錯誤，例如 8");
 
-  const term = checkTerm(request.term) ?? (await getMeta(env, ctx, null)).value.term;
+  // Checking against the school's own lists answers wrong codes without asking the school.
+  const meta = (await getMeta(env, ctx, request.term)).value;
+  const { term } = meta;
+  if (!meta[LISTS[type]].some((o) => o.value === code)) throw new HttpError(404, "查無此課表");
+  if (request.week && !meta.weeks.some((o) => o.value === request.week)) throw new HttpError(404, "查無此週次");
   const query: TimetableQuery = { type, code, term, week: request.week || null };
   const key = `timetable:${term}:${type}:${code}:${query.week ?? ""}`;
   return { ...(await cached(env, ctx, key, ttl, () => fetchTimetable(env, query))), query };
