@@ -1,14 +1,19 @@
 {
   "name": "classtable-worker",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "dev": "wrangler d1 migrations apply classtable-db --local && wrangler dev",
+    "types": "wrangler types",
+    "check": "wrangler types > /dev/null && tsc --noEmit && for f in public/*.js; do node --check $f || exit 1; done",
+    "test": "vitest run",
+    "deploy": "npm run check && npm test && wrangler d1 migrations apply classtable-db --remote && wrangler deploy"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20240512.0",
-    "typescript": "^5.4.0",
-    "wrangler": "^3.57.0"
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
   }
 }

@@ -1,168 +1,80 @@
-// JWT + password hashing using Web Crypto API
-// No external dependencies needed
+// Session tokens (HS256 JWT), password hashing and cookies, on Web Crypto only.
 
-export interface JWTPayload {
+export interface SessionUser {
   sub: string;
   email: string;
 }
 
-// ── JWT (HMAC-SHA256) ──
+const SESSION_SECONDS = 7 * 24 * 3600;
+const encoder = new TextEncoder();
 
-async function getSignKey(secret: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"]
-  );
-}
-
-function base64UrlEncode(data: ArrayBuffer | Uint8Array): string {
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+function toBase64Url(data: ArrayBuffer | Uint8Array): string {
   let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
+  for (const byte of new Uint8Array(data)) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function base64UrlDecode(str: string): Uint8Array {
-  str = str.replace(/-/g, "+").replace(/_/g, "/");
-  while (str.length % 4) str += "=";
-  const binary = atob(str);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 }
 
-export async function signToken(
-  payload: JWTPayload,
-  secret: string
-): Promise<string> {
-  const key = await getSignKey(secret);
-  const header = { alg: "HS256", typ: "JWT" };
+function hmacKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]);
+}
+
+export async function signToken(user: SessionUser, secret: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const fullPayload = { ...payload, iat: now, exp: now + 7 * 24 * 3600 };
-
-  const headerB64 = base64UrlEncode(new TextEncoder().encode(JSON.stringify(header)));
-  const payloadB64 = base64UrlEncode(
-    new TextEncoder().encode(JSON.stringify(fullPayload))
-  );
-  const data = `${headerB64}.${payloadB64}`;
-
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(data)
-  );
-
-  return `${data}.${base64UrlEncode(new Uint8Array(signature))}`;
+  const encode = (part: object) => toBase64Url(encoder.encode(JSON.stringify(part)));
+  const data = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ ...user, iat: now, exp: now + SESSION_SECONDS })}`;
+  return `${data}.${toBase64Url(await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(data)))}`;
 }
 
-export async function verifyToken(
-  token: string,
-  secret: string
-): Promise<JWTPayload | null> {
+export async function verifyToken(token: string, secret: string): Promise<SessionUser | null> {
   try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-
-    const key = await getSignKey(secret);
-    const data = `${parts[0]}.${parts[1]}`;
-
+    const [header, payload, signature, extra] = token.split(".");
+    if (!signature || extra !== undefined) return null;
     const valid = await crypto.subtle.verify(
       "HMAC",
-      key,
-      base64UrlDecode(parts[2]),
-      new TextEncoder().encode(data)
+      await hmacKey(secret),
+      fromBase64Url(signature),
+      encoder.encode(`${header}.${payload}`)
     );
-
     if (!valid) return null;
-
-    const payload = JSON.parse(
-      new TextDecoder().decode(base64UrlDecode(parts[1]))
-    );
-
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
-      return null; // expired
-    }
-
-    return { sub: payload.sub, email: payload.email };
+    const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(payload)));
+    if (!(claims.exp > Date.now() / 1000)) return null;
+    return { sub: claims.sub, email: claims.email };
   } catch {
     return null;
   }
 }
 
-// ── Cookie helpers ──
-
-export function getTokenFromCookie(request: Request): string | null {
-  const cookie = request.headers.get("Cookie");
-  if (!cookie) return null;
-  const match = cookie.match(/(?:^|;\s*)session=([^;]*)/);
-  return match ? match[1] : null;
+export function sessionToken(request: Request): string | null {
+  return request.headers.get("Cookie")?.match(/(?:^|;\s*)session=([^;]+)/)?.[1] ?? null;
 }
 
-export function setCookieHeader(token: string): string {
-  return `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${7 * 24 * 3600}`;
+export function sessionCookie(token: string): string {
+  return `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${token ? SESSION_SECONDS : 0}`;
 }
 
-export function clearCookieHeader(): string {
-  return "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
+const ITERATIONS = 100_000;
+
+async function pbkdf2(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<ArrayBuffer> {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, key, 256);
 }
-
-// ── Password hashing (PBKDF2-SHA256) ──
-
-const SALT_LENGTH = 16;
-const ITERATIONS = 100000;
-const KEY_LENGTH = 32;
 
 export async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(SALT_LENGTH));
-  const key = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
-    await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(password),
-      "PBKDF2",
-      false,
-      ["deriveBits"]
-    ),
-    KEY_LENGTH * 8
-  );
-  const saltB64 = base64UrlEncode(salt);
-  const hashB64 = base64UrlEncode(new Uint8Array(key));
-  return `pbkdf2:${ITERATIONS}:${saltB64}:${hashB64}`;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `pbkdf2:${ITERATIONS}:${toBase64Url(salt)}:${toBase64Url(await pbkdf2(password, salt, ITERATIONS))}`;
 }
 
-export async function verifyPassword(
-  stored: string,
-  password: string
-): Promise<boolean> {
-  try {
-    const parts = stored.split(":");
-    if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
-    const iterations = parseInt(parts[1], 10);
-    const salt = base64UrlDecode(parts[2]);
-    const expectedHash = parts[3];
-
-    const key = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
-      await crypto.subtle.importKey(
-        "raw",
-        new TextEncoder().encode(password),
-        "PBKDF2",
-        false,
-        ["deriveBits"]
-      ),
-      KEY_LENGTH * 8
-    );
-
-    const actualHash = base64UrlEncode(new Uint8Array(key));
-    return actualHash === expectedHash;
-  } catch {
-    return false;
-  }
+export async function verifyPassword(stored: string, password: string): Promise<boolean> {
+  const [scheme, iterations, salt, hash] = stored.split(":");
+  if (scheme !== "pbkdf2" || !hash) return false;
+  const expected = fromBase64Url(hash);
+  const actual = await pbkdf2(password, fromBase64Url(salt), Number(iterations));
+  return expected.byteLength === actual.byteLength && crypto.subtle.timingSafeEqual(expected, actual);
 }

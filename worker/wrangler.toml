@@ -1,15 +1,35 @@
 name = "classtable-api"
 main = "src/index.ts"
-compatibility_date = "2024-09-23"
-compatibility_flags = ["nodejs_compat"]
+compatibility_date = "2026-12-01"
+
+# Pages are static files served straight from the edge; the Worker only handles /api.
+[assets]
+directory = "./public"
+
+[placement]
+mode = "smart"
 
 [vars]
 SOURCE_BASE_URL = "http://class.ckgsh.ntpc.edu.tw/classtable"
+CSN_BASE_URL = "http://school.ckgsh.ntpc.edu.tw/csn"
+
+# Set with: wrangler secret put <NAME>
+[secrets]
+required = ["JWT_SECRET", "SMTP_EMAIL", "SMTP_PASSWORD"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "classtable-db"
 database_id = "920c2c69-614f-41c3-be2e-a0a95fdf2a69"
 
+# 05:30 and 05:50 Taipei time. The second run retries what the first could not deliver.
 [triggers]
-crons = ["30 21 * * *"]
+crons = ["30,50 21 * * *"]
+
+# Only what the code logs itself: automatic invocation logs would record request headers and
+# URLs, which carry student portal sessions and login links.
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false

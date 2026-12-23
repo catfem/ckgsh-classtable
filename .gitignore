@@ -1,5 +1,7 @@
 node_modules/
-worker/node_modules/
 session-*.md
 agent-*.md
 .wrangler/
+.dev.vars*
+.env*
+worker/worker-configuration.d.ts
